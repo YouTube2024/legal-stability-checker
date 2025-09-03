@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Legal Stability Checker</title>
+  <style>
+    :root{--bg:#0f172a;--card:#0b1220;--muted:#93a3bf;--accent:#60a5fa;--good:#16a34a;--warn:#f59e0b;--bad:#ef4444}
+    *{box-sizing:border-box;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,'Helvetica Neue',Arial}
+    body{margin:0;background:linear-gradient(180deg,#071028 0%, #081227 100%);color:#e6eef8;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:28px}
+    .wrap{width:100%;max-width:820px;background:linear-gradient(180deg,rgba(255,255,255,0.03),rgba(255,255,255,0.02));border-radius:14px;padding:22px;box-shadow:0 10px 30px rgba(2,6,23,0.6)}
+    h1{margin:0 0 8px;font-size:20px}
+    p.lead{margin:0 0 18px;color:var(--muted)}
+    .grid{display:grid;grid-template-columns:1fr 320px;gap:18px}
+    .card{background:rgba(255,255,255,0.02);padding:16px;border-radius:10px}
+    .docs{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+    label.doc{display:flex;gap:10px;align-items:center;padding:8px;border-radius:8px;cursor:pointer;border:1px solid rgba(255,255,255,0.02)}
+    label.doc input{width:18px;height:18px}
+    .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+    button{background:var(--accent);color:#062040;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600}
+    button.ghost{background:transparent;color:var(--muted);border:1px solid rgba(255,255,255,0.04)}
+    .result{display:flex;flex-direction:column;gap:10px}
+    .score{font-size:28px;font-weight:700}
+    .level{padding:8px;border-radius:8px;display:inline-block;font-weight:700}
+    .missing{color:var(--muted)}
+    .prog{height:12px;background:rgba(255,255,255,0.03);border-radius:999px;overflow:hidden}
+    .bar{height:100%;width:0;transition:width 450ms ease}
+    .controls{display:flex;gap:8px;flex-wrap:wrap}
+    .small{font-size:13px;color:var(--muted)}
+    footer{margin-top:14px;color:var(--muted);font-size:13px}
+    @media(max-width:820px){.grid{grid-template-columns:1fr} .docs{grid-template-columns:1fr} .wrap{padding:14px}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Legal Stability Checker</h1>
+    <p class="lead">Tick the documents you already have and click <strong>Check Stability</strong>. Works for every person.</p>
+
+    <div class="grid">
+      <!-- Left Card: Documents -->
+      <div class="card">
+        <h3 style="margin-top:0">Select documents</h3>
+        <div class="docs" id="docsList"></div>
+
+        <div class="actions">
+          <button id="checkBtn">Check Stability</button>
+          <button class="ghost" id="saveBtn">Save locally</button>
+          <button class="ghost" id="resetBtn">Reset</button>
+          <button id="submitBtn" style="background:#16a34a;color:#fff">Submit & Contact</button>
+        </div>
+
+        <p class="small" style="margin-top:10px">You can save your selections locally on this device. Clearing browser storage or using another device will not restore it.</p>
+      </div>
+
+      <!-- Right Card: Result -->
+      <div class="card result" id="resultCard">
+        <div>
+          <div class="score" id="scoreText">0 / 10</div>
+          <div class="prog" aria-hidden>
+            <div class="bar" id="progBar"></div>
+          </div>
+        </div>
+        <div>
+          <div>Stability Level: <span id="levelText" class="level">-</span></div>
+          <div class="small" id="descText">Select documents and click <strong>Check Stability</strong>.</div>
+        </div>
+        <div>
+          <h4 style="margin:10px 0 6px">Missing Documents</h4>
+          <div id="missingList" class="missing">—</div>
+        </div>
+
+        <div class="controls">
+          <button id="copyBtn">Copy Result</button>
+          <button class="ghost" id="shareBtn">Generate Share Text</button>
+        </div>
+        <footer>Built for quick personal checks. Want export/branding? Ask me.</footer>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const docs = [
+      'Aadhaar Card',
+      'PAN Card',
+      'Voter ID Card',
+      'Passport',
+      'Driving License',
+      'Bank Account (Passbook/Statement)',
+      'Income Tax Return (ITR) / Form 16',
+      'Health Insurance Policy',
+      'Life Insurance Policy / Term Insurance',
+      'Property Proof (Registry / Rent Agreement / Electricity Bill)'
+    ];
+
+    const docsList = document.getElementById('docsList');
+    const scoreText = document.getElementById('scoreText');
+    const levelText = document.getElementById('levelText');
+    const descText = document.getElementById('descText');
+    const missingList = document.getElementById('missingList');
+    const progBar = document.getElementById('progBar');
+
+    // Render checkboxes
+    docs.forEach((d,i)=>{
+      const id = 'd'+i;
+      const label = document.createElement('label');
+      label.className = 'doc';
+      label.innerHTML = `<input type="checkbox" id="${id}" data-index="${i}"><span>${d}</span>`;
+      docsList.appendChild(label);
+    });
+
+    function compute(){
+      const checked = Array.from(document.querySelectorAll('#docsList input:checked')).map(i=>+i.dataset.index);
+      const count = checked.length;
+      scoreText.textContent = `${count} / ${docs.length}`;
+      const pct = Math.round((count / docs.length) * 100);
+      progBar.style.width = pct + '%';
+
+      let level='—', color='var(--muted)', desc='';
+      if(count <=3){ level='Poor'; color='var(--bad)'; desc='High risk. Arrange essential IDs (Aadhaar, PAN, Bank account).'; }
+      else if(count <=6){ level='Average'; color='var(--warn)'; desc='Some coverage but gaps remain. Add insurance and ITR.'; }
+      else if(count <=9){ level='Good'; color='var(--good)'; desc='Legally strong. Consider adding the remaining documents.'; }
+      else{ level='Excellent'; color='linear-gradient(90deg,#16a34a,#06b6d4)'; desc='Fully secure — excellent work.'; }
+
+      levelText.textContent = level;
+      levelText.style.background = color==='linear-gradient(90deg,#16a34a,#06b6d4)' ? color : 'transparent';
+      levelText.style.color = color==='linear-gradient(90deg,#16a34a,#06b6d4)' ? '#e6eef8' : '#061428';
+      levelText.style.padding = '6px 10px';
+      levelText.style.borderRadius = '8px';
+
+      descText.textContent = desc;
+
+      const missing = docs.filter((_,i)=>!checked.includes(i));
+      missingList.textContent = missing.length ? missing.join(', ') : 'None — You have all essential documents.';
+
+      return {count, missing, level, pct};
+    }
+
+    // Buttons
+    document.getElementById('checkBtn').addEventListener('click',()=>{ compute(); });
+
+    document.getElementById('resetBtn').addEventListener('click',()=>{
+      document.querySelectorAll('#docsList input').forEach(i=>i.checked=false);
+      localStorage.removeItem('legalDocsSelection');
+      scoreText.textContent = `0 / ${docs.length}`;
+      progBar.style.width = '0%';
+      levelText.textContent = '-';
+      missingList.textContent = '—';
+      descText.textContent = 'Select documents and click Check Stability.';
+    });
+
+    document.getElementById('saveBtn').addEventListener('click',()=>{
+      const checked = Array.from(document.querySelectorAll('#docsList input:checked')).map(i=>+i.dataset.index);
+      localStorage.setItem('legalDocsSelection', JSON.stringify(checked));
+      alert('Saved locally on this device.');
+    });
+
+    document.getElementById('copyBtn').addEventListener('click', async ()=>{
+      const {count, missing, level} = compute();
+      const text = `I have ${count}/${docs.length} essential documents. Stability: ${level}. Missing: ${missing.length ? missing.join(', ') : 'None'}`;
+      try{ await navigator.clipboard.writeText(text); alert('Result copied to clipboard'); }
+      catch(e){ prompt('Copy this text:', text); }
+    });
+
+    document.getElementById('shareBtn').addEventListener('click', ()=>{
+      const {count, missing, level} = compute();
+      const text = `My Legal Stability: ${count}/${docs.length} — ${level}. Missing: ${missing.length ? missing.join('; ') : 'None'}`;
+      prompt('Share this text (copy & paste):', text);
+    });
+
+    // WhatsApp submit button
+    document.getElementById('submitBtn').addEventListener('click', ()=>{
+      const {missing} = compute();
+      if(missing.length){
+        const waNumber = "918284845708";
+        const waText = encodeURIComponent(`Hi, I want assistance to arrange my missing documents: ${missing.join(", ")}`);
+        const waLink = `https://wa.me/${waNumber}?text=${waText}`;
+        if(confirm("You have missing documents. Click OK to contact for help via WhatsApp.")){
+          window.open(waLink, "_blank");
+        }
+      } else {
+        alert("You have all documents! No need to contact.");
+      }
+    });
+
+    // Load saved selections
+    window.addEventListener('load', ()=>{
+      try{
+        const raw = localStorage.getItem('legalDocsSelection');
+        if(raw){
+          const arr = JSON.parse(raw);
+          arr.forEach(i=>{
+            const el = document.querySelector('#d'+i);
+            if(el) el.checked=true;
+          });
+          compute();
+        }
+      } catch(e){}
+    });
+  </script>
+</body>
+</html>
